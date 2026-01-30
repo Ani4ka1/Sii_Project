@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🧸 Учёт игрушек в детском саду</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Nunito', sans-serif; }
+        
+        body {
+            background: linear-gradient(135deg, #fef3c7 0%, #fce7f3 50%, #dbeafe 100%);
+            min-height: 100vh;
+        }
+        
+        .rainbow-border {
+            background: linear-gradient(90deg, #ef4444, #f97316, #eab308, #22c55e, #3b82f6, #8b5cf6, #ec4899);
+            padding: 4px;
+            border-radius: 20px;
+        }
+        
+        .rainbow-border > div {
+            background: white;
+            border-radius: 16px;
+        }
+        
+        .toy-card {
+            background: linear-gradient(145deg, #ffffff 0%, #fdf4ff 100%);
+            border: 3px solid #f0abfc;
+            transition: all 0.3s ease;
+        }
+        
+        .toy-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 40px rgba(168, 85, 247, 0.2);
+        }
+        
+        .detection-box {
+            position: absolute;
+            border: 4px solid #f472b6;
+            background: rgba(244, 114, 182, 0.15);
+            border-radius: 12px;
+            pointer-events: none;
+            animation: pulse-border 2s infinite;
+        }
+        
+        @keyframes pulse-border {
+            0%, 100% { border-color: #f472b6; }
+            50% { border-color: #a855f7; }
+        }
+        
+        .detection-label {
+            position: absolute;
+            top: -30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: linear-gradient(90deg, #ec4899, #8b5cf6);
+            color: white;
+            padding: 4px 12px;
+            font-size: 13px;
+            font-weight: 700;
+            border-radius: 20px;
+            white-space: nowrap;
+            box-shadow: 0 4px 15px rgba(236, 72, 153, 0.4);
+        }
+        
+        #videoContainer, #imageContainer {
+            position: relative;
+            display: inline-block;
+        }
+        
+        .bounce-loader {
+            display: flex;
+            gap: 8px;
+        }
+        
+        .bounce-loader span {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            animation: bounce 0.6s infinite alternate;
+        }
+        
+        .bounce-loader span:nth-child(1) { background: #ef4444; animation-delay: 0s; }
+        .bounce-loader span:nth-child(2) { background: #eab308; animation-delay: 0.2s; }
+        .bounce-loader span:nth-child(3) { background: #22c55e; animation-delay: 0.4s; }
+        
+        @keyframes bounce {
+            to { transform: translateY(-12px); }
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #ec4899, #8b5cf6);
+            transition: all 0.3s ease;
+        }
+        
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #db2777, #7c3aed);
+            transform: scale(1.02);
+        }
+        
+        .btn-success {
+            background: linear-gradient(135deg, #22c55e, #10b981);
+        }
+        
+        .btn-success:hover {
+            background: linear-gradient(135deg, #16a34a, #059669);
+        }
+        
+        .btn-danger {
+            background: linear-gradient(135deg, #ef4444, #f97316);
+        }
+        
+        .btn-warning {
+            background: linear-gradient(135deg, #eab308, #f59e0b);
+        }
+        
+        .stat-card {
+            background: white;
+            border-radius: 20px;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.08);
+            border: 3px solid transparent;
+            transition: all 0.3s ease;
+        }
+        
+        .stat-card:hover {
+            transform: scale(1.05);
+        }
+        
+        .stat-card.pink { border-color: #f9a8d4; background: linear-gradient(135deg, #fff 0%, #fdf2f8 100%); }
+        .stat-card.blue { border-color: #93c5fd; background: linear-gradient(135deg, #fff 0%, #eff6ff 100%); }
+        .stat-card.green { border-color: #86efac; background: linear-gradient(135deg, #fff 0%, #f0fdf4 100%); }
+        .stat-card.yellow { border-color: #fde047; background: linear-gradient(135deg, #fff 0%, #fefce8 100%); }
+        
+        .floating-toys {
+            position: fixed;
+            font-size: 30px;
+            opacity: 0.15;
+            pointer-events: none;
+            z-index: 0;
+        }
+    </style>
+</head>
+<body class="relative overflow-x-hidden">
+    <!-- Floating decorative toys -->
+    <div class="floating-toys" style="top: 10%; left: 5%;">🧸</div>
+    <div class="floating-toys" style="top: 20%; right: 8%;">🎈</div>
+    <div class="floating-toys" style="top: 50%; left: 3%;">🎪</div>
+    <div class="floating-toys" style="top: 70%; right: 5%;">🎨</div>
+    <div class="floating-toys" style="bottom: 15%; left: 10%;">🪀</div>
+    <div class="floating-toys" style="bottom: 25%; right: 12%;">🎯</div>
+
+    <div class="container mx-auto px-4 py-8 relative z-10">
+        <!-- Header -->
+        <header class="text-center mb-10">
+            <div class="inline-block mb-4">
+                <span class="text-6xl">🧸</span>
+                <span class="text-6xl">🎈</span>
+                <span class="text-6xl">🎪</span>
+            </div>
+            <h1 class="text-5xl font-extrabold bg-gradient-to-r from-pink-500 via-purple-500 to-indigo-500 bg-clip-text text-transparent mb-3">
+                Учёт игрушек в детском саду
+            </h1>
+            <p class="text-gray-600 text-lg">✨ Волшебная система подсчёта игрушек с помощью искусственного интеллекта ✨</p>
+        </header>
+
+        <!-- Model Status -->
+        <div id="modelStatus" class="rainbow-border max-w-2xl mx-auto mb-8">
+            <div class="p-5 text-center">
+                <div class="flex items-center justify-center gap-4">
+                    <div class="bounce-loader">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </div>
+                    <span class="text-gray-700 font-semibold text-lg">Загружаем волшебную нейросеть...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Statistics Row -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+            <div class="stat-card pink">
+                <div class="text-4xl mb-2">🧸</div>
+                <div class="text-3xl font-extrabold text-pink-500" id="totalToys">0</div>
+                <div class="text-gray-500 text-sm">Найдено игрушек</div>
+            </div>
+            <div class="stat-card blue">
+                <div class="text-4xl mb-2">📸</div>
+                <div class="text-3xl font-extrabold text-blue-500" id="totalScans">0</div>
+                <div class="text-gray-500 text-sm">Сканирований</div>
+            </div>
+            <div class="stat-card green">
+                <div class="text-4xl mb-2">🎯</div>
+                <div class="text-3xl font-extrabold text-green-500" id="avgConfidence">0%</div>
+                <div class="text-gray-500 text-sm">Точность</div>
+            </div>
+            <div class="stat-card yellow">
+                <div class="text-4xl mb-2">⭐</div>
+                <div class="text-3xl font-extrabold text-yellow-500" id="todayScans">0</div>
+                <div class="text-gray-500 text-sm">Сегодня</div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="grid lg:grid-cols-3 gap-6">
+            <!-- Left Panel -->
+            <div class="lg:col-span-2 space-y-6">
+                <!-- Mode Selector -->
+                <div class="toy-card rounded-2xl p-6">
+                    <h2 class="text-2xl font-bold text-purple-600 mb-4 flex items-center gap-2">
+                        🎮 Выберите режим
+                    </h2>
+                    <div class="grid grid-cols-2 gap-4">
+                        <button onclick="setMode('image')" id="btnImage" 
+                            class="p-4 rounded-xl border-3 border-pink-300 bg-pink-50 hover:bg-pink-100 transition-all flex flex-col items-center gap-2 font-bold text-pink-600">
+                            <span class="text-4xl">🖼️</span>
+                            <span>Загрузить фото</span>
+                        </button>
+                        <button onclick="setMode('camera')" id="btnCamera"
+                            class="p-4 rounded-xl border-3 border-gray-200 bg-gray-50 hover:bg-gray-100 transition-all flex flex-col items-center gap-2 font-bold text-gray-500">
+                            <span class="text-4xl">📹</span>
+                            <span>Веб-камера</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Image Mode -->
+                <div id="imageMode" class="toy-card rounded-2xl p-6">
+                    <h2 class="text-2xl font-bold text-purple-600 mb-4">📤 Загрузка фотографии</h2>
+                    <input type="file" id="imageInput" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+                    <label for="imageInput" class="block border-4 border-dashed border-purple-200 rounded-2xl p-10 text-center cursor-pointer hover:border-purple-400 hover:bg-purple-50 transition-all">
+                        <div class="text-6xl mb-3">📷</div>
+                        <p class="text-gray-600 font-semibold">Нажмите или перетащите фото с игрушками</p>
+                        <p class="text-gray-400 text-sm mt-2">Поддерживаются JPG, PNG, GIF</p>
+                    </label>
+                    <div id="imageContainer" class="mt-6 hidden text-center">
+                        <img id="uploadedImage" class="max-w-full rounded-2xl shadow-lg mx-auto" crossorigin="anonymous">
+                        <div id="imageDetections"></div>
+                    </div>
+                    <button onclick="detectFromImage()" id="btnDetectImage" 
+                        class="mt-6 w-full py-4 btn-primary text-white font-bold text-lg rounded-xl shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2" disabled>
+                        <span>🔮</span> Найти игрушки!
+                    </button>
+                </div>
+
+                <!-- Camera Mode -->
+                <div id="cameraMode" class="toy-card rounded-2xl p-6 hidden">
+                    <h2 class="text-2xl font-bold text-purple-600 mb-4">📹 Камера</h2>
+                    <div id="videoContainer" class="bg-gradient-to-br from-purple-100 to-pink-100 rounded-2xl overflow-hidden">
+                        <video id="webcam" autoplay playsinline class="max-w-full mx-auto"></video>
+                        <canvas id="videoCanvas" class="hidden"></canvas>
+                        <div id="videoDetections"></div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4 mt-4">
+                        <button onclick="startCamera()" id="btnStartCam" class="py-4 btn-success text-white font-bold rounded-xl flex items-center justify-center gap-2">
+                            <span>▶️</span> Включить
+                        </button>
+                        <button onclick="stopCamera()" id="btnStopCam" class="py-4 btn-danger text-white font-bold rounded-xl hidden flex items-center justify-center gap-2">
+                            <span>⏹️</span> Выключить
+                        </button>
+                        <button onclick="captureAndDetect()" id="btnCapture" class="py-4 btn-primary text-white font-bold rounded-xl hidden flex items-center justify-center gap-2">
+                            <span>📸</span> Сфотографировать
+                        </button>
+                    </div>
+                    <label class="flex items-center gap-3 mt-4 p-4 bg-yellow-50 rounded-xl border-2 border-yellow-200 cursor-pointer">
+                        <input type="checkbox" id="autoDetect" class="w-6 h-6 accent-yellow-500">
+                        <span class="font-semibold text-yellow-700">🔄 Автоматический поиск в реальном времени</span>
+                    </label>
+                </div>
+
+                <!-- Results -->
+                <div id="resultsPanel" class="toy-card rounded-2xl p-6 hidden">
+                    <h2 class="text-2xl font-bold text-purple-600 mb-4">🎉 Результаты поиска</h2>
+                    <div id="resultsContent" class="space-y-3"></div>
+                </div>
+            </div>
+
+            <!-- Right Panel -->
+            <div class="space-y-6">
+                <!-- Toy Categories Legend -->
+                <div class="toy-card rounded-2xl p-6">
+                    <h2 class="text-xl font-bold text-purple-600 mb-4">🎨 Распознаваемые игрушки</h2>
+                    <div class="grid grid-cols-2 gap-3 text-sm">
+                        <div class="flex items-center gap-2 p-2 bg-pink-50 rounded-lg">
+                            <span>🧸</span> Мишки
+                        </div>
+                        <div class="flex items-center gap-2 p-2 bg-blue-50 rounded-lg">
+                            <span>⚽</span> Мячи
+                        </div>
+                        <div class="flex items-center gap-2 p-2 bg-green-50 rounded-lg">
+                            <span>🪁</span> Воздушные змеи
+                        </div>
+                        <div class="flex items-center gap-2 p-2 bg-yellow-50 rounded-lg">
+                            <span>🥏</span> Фрисби
+                        </div>
+                        <div class="flex items-center gap-2 p-2 bg-purple-50 rounded-lg">
+                            <span>🎾</span> Ракетки
+                        </div>
+                        <div class="flex items-center gap-2 p-2 bg-orange-50 rounded-lg">
+                            <span>🛹</span> Скейтборды
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Export -->
+                <div class="toy-card rounded-2xl p-6">
+                    <h2 class="text-xl font-bold text-purple-600 mb-4">📥 Экспорт данных</h2>
+                    <div class="space-y-3">
+                        <button onclick="exportJSON()" class="w-full py-3 bg-gradient-to-r from-amber-400 to-orange-400 text-white font-bold rounded-xl hover:opacity-90 transition flex items-center justify-center gap-2">
+                            <span>📄</span> Скачать JSON
+                        </button>
+                        <button onclick="exportExcel()" class="w-full py-3 bg-gradient-to-r from-green-400 to-emerald-500 text-white font-bold rounded-xl hover:opacity-90 transition flex items-center justify-center gap-2">
+                            <span>📊</span> Скачать Excel
+                        </button>
+                        <button onclick="exportPDF()" class="w-full py-3 bg-gradient-to-r from-red-400 to-pink-500 text-white font-bold rounded-xl hover:opacity-90 transition flex items-center justify-center gap-2">
+                            <span>📕</span> Скачать PDF
+                        </button>
+                        <button onclick="clearHistory()" class="w-full py-3 bg-gray-200 text-gray-600 font-bold rounded-xl hover:bg-gray-300 transition flex items-center justify-center gap-2">
+                            <span>🗑️</span> Очистить историю
+                        </button>
+                    </div>
+                </div>
+
+                <!-- History -->
+                <div class="toy-card rounded-2xl p-6">
+                    <h2 class="text-xl font-bold text-purple-600 mb-4">📜 История сканирований</h2>
+                    <div id="historyList" class="space-y-2 max-h-64 overflow-y-auto">
+                        <p class="text-gray-400 text-center py-4">Пока пусто 🌟</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Architecture Info -->
+        <div class="mt-8 toy-card rounded-2xl p-6">
+            <h2 class="text-2xl font-bold text-purple-600 mb-6 text-center">🧠 Как работает наша волшебная система?</h2>
+            <div class="grid md:grid-cols-3 gap-6">
+                <div class="text-center p-4">
+                    <div class="text-5xl mb-3">🤖</div>
+                    <h3 class="font-bold text-pink-500 mb-2">Нейронная сеть COCO-SSD</h3>
+                    <p class="text-gray-500 text-sm">Обучена на миллионах изображений, умеет распознавать 80 типов объектов</p>
+                </div>
+                <div class="text-center p-4">
+                    <div class="text-5xl mb-3">⚡</div>
+                    <h3 class="font-bold text-blue-500 mb-2">TensorFlow.js</h3>
+                    <p class="text-gray-500 text-sm">Работает прямо в браузере, не требует сервера или установки программ</p>
+                </div>
+                <div class="text-center p-4">
+                    <div class="text-5xl mb-3">💾</div>
+                    <h3 class="font-bold text-green-500 mb-2">Локальное хранение</h3>
+                    <p class="text-gray-500 text-sm">Все данные сохраняются на вашем устройстве в формате JSON</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <footer class="text-center mt-10 text-gray-400">
+            <p>Сделано с 💖 для детских садов</p>
+        </footer>
+    </div>
+
+    <script>
+        // Toy classes from COCO dataset
+        const TOY_CLASSES = {
+            'teddy bear': { emoji: '🧸', name: 'Плюшевый мишка' },
+            'sports ball': { emoji: '⚽', name: 'Мяч' },
+            'kite': { emoji: '🪁', name: 'Воздушный змей' },
+            'frisbee': { emoji: '🥏', name: 'Фрисби' },
+            'baseball bat': { emoji: '🏏', name: 'Бейсбольная бита' },
+            'baseball glove': { emoji: '🧤', name: 'Бейсбольная перчатка' },
+            'skateboard': { emoji: '🛹', name: 'Скейтборд' },
+            'tennis racket': { emoji: '🎾', name: 'Теннисная ракетка' },
+            'bottle': { emoji: '🍼', name: 'Бутылочка' },
+            'umbrella': { emoji: '☂️', name: 'Зонтик' }
+        };
+
+        // Global variables
+        let model = null;
+        let currentMode = 'image';
+        let videoStream = null;
+        let autoDetectInterval = null;
+        let history = JSON.parse(localStorage.getItem('toyDetectionHistory')) || [];
+
+        // Initialize
+        async function init() {
+            try {
+                model = await cocoSsd.load();
+                document.getElementById('modelStatus').innerHTML = `
+                    <div class="p-5 text-center">
+                        <div class="text-2xl mb-2">🎉</div>
+                        <span class="text-green-600 font-bold text-lg">Система готова к работе!</span>
+                    </div>
+                `;
+                document.getElementById('modelStatus').className = 'max-w-2xl mx-auto mb-8 bg-green-100 border-4 border-green-300 rounded-2xl';
+                updateStats();
+                renderHistory();
+            } catch (error) {
+                document.getElementById('modelStatus').innerHTML = `
+                    <div class="p-5 text-center">
+                        <div class="text-2xl mb-2">😢</div>
+                        <span class="text-red-600 font-bold">Ошибка загрузки: ${error.message}</span>
+                    </div>
+                `;
+                document.getElementById('modelStatus').className = 'max-w-2xl mx-auto mb-8 bg-red-100 border-4 border-red-300 rounded-2xl';
+            }
+        }
+
+        // Set mode
+        function setMode(mode) {
+            currentMode = mode;
+            document.getElementById('imageMode').classList.toggle('hidden', mode !== 'image');
+            document.getElementById('cameraMode').classList.toggle('hidden', mode !== 'camera');
+            
+            const btnImage = document.getElementById('btnImage');
+            const btnCamera = document.getElementById('btnCamera');
+            
+            if (mode === 'image') {
+                btnImage.className = 'p-4 rounded-xl border-3 border-pink-300 bg-pink-50 hover:bg-pink-100 transition-all flex flex-col items-center gap-2 font-bold text-pink-600';
+                btnCamera.className = 'p-4 rounded-xl border-3 border-gray-200 bg-gray-50 hover:bg-gray-100 transition-all flex flex-col items-center gap-2 font-bold text-gray-500';
+            } else {
+                btnCamera.className = 'p-4 rounded-xl border-3 border-pink-300 bg-pink-50 hover:bg-pink-100 transition-all flex flex-col items-center gap-2 font-bold text-pink-600';
+                btnImage.className = 'p-4 rounded-xl border-3 border-gray-200 bg-gray-50 hover:bg-gray-100 transition-all flex flex-col items-center gap-2 font-bold text-gray-500';
+            }
+            
+            if (mode === 'image' && videoStream) {
+                stopCamera();
+            }
+        }
+
+        // Handle image upload
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = document.getElementById('uploadedImage');
+                    img.src = e.target.result;
+                    img.onload = function() {
+                        document.getElementById('imageContainer').classList.remove('hidden');
+                        document.getElementById('btnDetectImage').disabled = false;
+                        document.getElementById('imageDetections').innerHTML = '';
+                    };
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        // Detect from image
+        async function detectFromImage() {
+            if (!model) return alert('Подождите, система ещё загружается...');
+            
+            const img = document.getElementById('uploadedImage');
+            const btn = document.getElementById('btnDetectImage');
+            btn.disabled = true;
+            btn.innerHTML = '<span>⏳</span> Ищем игрушки...';
+
+            try {
+                const predictions = await model.detect(img);
+                const toyPredictions = predictions.filter(p => TOY_CLASSES[p.class]);
+                displayDetections(toyPredictions, 'imageDetections', img);
+                saveToHistory('image', toyPredictions);
+            } catch (error) {
+                console.error(error);
+                alert('Ой, что-то пошло не так: ' + error.message);
+            }
+
+            btn.disabled = false;
+            btn.innerHTML = '<span>🔮</span> Найти игрушки!';
+        }
+
+        // Start camera
+        async function startCamera() {
+            try {
+                videoStream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: 'environment', width: 640, height: 480 } 
+                });
+                const video = document.getElementById('webcam');
+                video.srcObject = videoStream;
+                
+                document.getElementById('btnStartCam').classList.add('hidden');
+                document.getElementById('btnStopCam').classList.remove('hidden');
+                document.getElementById('btnCapture').classList.remove('hidden');
+
+                document.getElementById('autoDetect').onchange = function() {
+                    if (this.checked) startAutoDetect();
+                    else stopAutoDetect();
+                };
+            } catch (error) {
+                alert('Не удалось включить камеру: ' + error.message);
+            }
+        }
+
+        // Stop camera
+        function stopCamera() {
+            if (videoStream) {
+                videoStream.getTracks().forEach(track => track.stop());
+                videoStream = null;
+            }
+            stopAutoDetect();
+            document.getElementById('webcam').srcObject = null;
+            document.getElementById('btnStartCam').classList.remove('hidden');
+            document.getElementById('btnStopCam').classList.add('hidden');
+            document.getElementById('btnCapture').classList.add('hidden');
+            document.getElementById('videoDetections').innerHTML = '';
+        }
+
+        // Capture and detect
+        async function captureAndDetect() {
+            if (!model) return alert('Подождите, система ещё загружается...');
+            
+            const video = document.getElementById('webcam');
+            try {
+                const predictions = await model.detect(video);
+                const toyPredictions = predictions.filter(p => TOY_CLASSES[p.class]);
+                displayDetections(toyPredictions, 'videoDetections', video);
+                saveToHistory('camera', toyPredictions);
+            } catch (error) {
+                console.error(error);
+            }
+        }
+
+        // Auto detect
+        function startAutoDetect() {
+            autoDetectInterval = setInterval(async () => {
+                if (!model || !videoStream) return;
+                const video = document.getElementById('webcam');
+                try {
+                    const predictions = await model.detect(video);
+                    const toyPredictions = predictions.filter(p => TOY_CLASSES[p.class]);
+                    displayDetections(toyPredictions, 'videoDetections', video);
+                } catch (error) {
+                    console.error(error);
+                }
+            }, 500);
+        }
+
+        function stopAutoDetect() {
+            if (autoDetectInterval) {
+                clearInterval(autoDetectInterval);
+                autoDetectInterval = null;
+            }
+            document.getElementById('autoDetect').checked = false;
+        }
+
+        // Display detections
+        function displayDetections(predictions, containerId, sourceElement) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '';
+
+            const scaleX = sourceElement.clientWidth / (sourceElement.videoWidth || sourceElement.naturalWidth);
+            const scaleY = sourceElement.clientHeight / (sourceElement.videoHeight || sourceElement.naturalHeight);
+
+            predictions.forEach((pred, i) => {
+                const toyInfo = TOY_CLASSES[pred.class];
+                
+                const box = document.createElement('div');
+                box.className = 'detection-box';
+                box.style.left = (pred.bbox[0] * scaleX) + 'px';
+                box.style.top = (pred.bbox[1] * scaleY) + 'px';
+                box.style.width = (pred.bbox[2] * scaleX) + 'px';
+                box.style.height = (pred.bbox[3] * scaleY) + 'px';
+                
+                const label = document.createElement('div');
+                label.className = 'detection-label';
+                label.textContent = `${toyInfo.emoji} ${toyInfo.name}: ${(pred.score * 100).toFixed(0)}%`;
+                box.appendChild(label);
+                
+                container.appendChild(box);
+            });
+
+            // Show results
+            const resultsPanel = document.getElementById('resultsPanel');
+            const resultsContent = document.getElementById('resultsContent');
+            
+            resultsPanel.classList.remove('hidden');
+            
+            // Count toys by type
+            const toyCounts = {};
+            predictions.forEach(p => {
+                const name = TOY_CLASSES[p.class].name;
+                toyCounts[name] = (toyCounts[name] || 0) + 1;
+            });
+
+            resultsContent.innerHTML = `
+                <div class="bg-gradient-to-r from-pink-100 to-purple-100 rounded-xl p-4 text-center">
+                    <div class="text-4xl font-extrabold text-purple-600">${predictions.length}</div>
+                    <div class="text-purple-500 font-semibold">игрушек найдено! 🎉</div>
+                </div>
+                ${Object.entries(toyCounts).map(([name, count]) => `
+                    <div class="bg-white rounded-xl p-3 flex justify-between items-center border-2 border-pink-100">
+                        <span class="font-semibold">${name}</span>
+                        <span class="bg-pink-500 text-white px-3 py-1 rounded-full font-bold">${count}</span>
+                    </div>
+                `).join('')}
+                ${predictions.length === 0 ? '<p class="text-gray-400 text-center py-4">Игрушки не найдены 😔</p>' : ''}
+            `;
+        }
+
+        // Save to history
+        function saveToHistory(source, predictions) {
+            const record = {
+                id: Date.now(),
+                timestamp: new Date().toISOString(),
+                source: source,
+                toyCount: predictions.length,
+                avgConfidence: predictions.length > 0 
+                    ? predictions.reduce((sum, p) => sum + p.score, 0) / predictions.length 
+                    : 0,
+                details: predictions.map(p => ({
+                    type: TOY_CLASSES[p.class]?.name || p.class,
+                    confidence: p.score,
+                    bbox: p.bbox
+                }))
+            };
+            
+            history.unshift(record);
+            localStorage.setItem('toyDetectionHistory', JSON.stringify(history));
+            updateStats();
+            renderHistory();
+        }
+
+        // Update statistics
+        function updateStats() {
+            const totalToys = history.reduce((sum, r) => sum + r.toyCount, 0);
+            const totalScans = history.length;
+            const avgConf = history.length > 0 
+                ? (history.reduce((sum, r) => sum + r.avgConfidence, 0) / history.length) * 100 
+                : 0;
+            
+            // Today's scans
+            const today = new Date().toDateString();
+            const todayScans = history.filter(r => new Date(r.timestamp).toDateString() === today).length;
+
+            document.getElementById('totalToys').textContent = totalToys;
+            document.getElementById('totalScans').textContent = totalScans;
+            document.getElementById('avgConfidence').textContent = avgConf.toFixed(0) + '%';
+            document.getElementById('todayScans').textContent = todayScans;
+        }
+
+        // Render history
+        function renderHistory() {
+            const list = document.getElementById('historyList');
+            if (history.length === 0) {
+                list.innerHTML = '<p class="text-gray-400 text-center py-4">Пока пусто 🌟</p>';
+                return;
+            }
+
+            list.innerHTML = history.slice(0, 15).map(r => `
+                <div class="bg-gradient-to-r from-pink-50 to-purple-50 rounded-xl p-3 border border-pink-100">
+                    <div class="flex justify-between items-center text-sm">
+                        <span>${r.source === 'image' ? '🖼️' : '📹'} ${new Date(r.timestamp).toLocaleString('ru')}</span>
+                    </div>
+                    <div class="font-bold text-purple-600">
+                        🧸 ${r.toyCount} игрушек • ${(r.avgConfidence * 100).toFixed(0)}%
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Export JSON
+        function exportJSON() {
+            const data = JSON.stringify(history, null, 2);
+            downloadFile(data, 'toy-inventory.json', 'application/json');
+        }
+
+        // Export Excel
+        function exportExcel() {
+            const wsData = [
+                ['ID', 'Дата и время', 'Источник', 'Количество игрушек', 'Точность (%)', 'Типы игрушек']
+            ];
+            
+            history.forEach(r => {
+                const types = r.details.map(d => d.type).join(', ');
+                wsData.push([
+                    r.id,
+                    new Date(r.timestamp).toLocaleString('ru'),
+                    r.source === 'image' ? 'Фотография' : 'Веб-камера',
+                    r.toyCount,
+                    (r.avgConfidence * 100).toFixed(1),
+                    types
+                ]);
+            });
+
+            const ws = XLSX.utils.aoa_to_sheet(wsData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Учёт игрушек');
+            XLSX.writeFile(wb, 'toy-inventory.xlsx');
+        }
+
+        // Export PDF
+        function exportPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            doc.setFontSize(22);
+            doc.text('Toy Inventory Report', 105, 20, { align: 'center' });
+            doc.setFontSize(12);
+            doc.text('Kindergarten Toy Detection System', 105, 30, { align: 'center' });
+            
+            doc.setFontSize(11);
+            doc.text(`Report Date: ${new Date().toLocaleString('ru')}`, 20, 45);
+            
+            const totalToys = history.reduce((sum, r) => sum + r.toyCount, 0);
+            const avgConf = history.length > 0 
+                ? (history.reduce((sum, r) => sum + r.avgConfidence, 0) / history.length) * 100 
+                : 0;
+            
+            doc.setFontSize(14);
+            doc.text('Summary:', 20, 60);
+            doc.setFontSize(11);
+            doc.text(`Total toys detected: ${totalToys}`, 25, 70);
+            doc.text(`Total scans: ${history.length}`, 25, 78);
+            doc.text(`Average accuracy: ${avgConf.toFixed(1)}%`, 25, 86);
+            
+            // Table
+            let y = 102;
+            doc.setFontSize(14);
+            doc.text('Detection History:', 20, y);
+            y += 10;
+            
+            doc.setFontSize(9);
+            doc.text('Date/Time', 20, y);
+            doc.text('Source', 70, y);
+            doc.text('Toys', 100, y);
+            doc.text('Accuracy', 125, y);
+            doc.text('Types', 155, y);
+            
+            y += 5;
+            doc.line(20, y, 190, y);
+            y += 5;
+            
+            history.slice(0, 25).forEach(r => {
+                if (y > 275) {
+                    doc.addPage();
+                    y = 20;
+                }
+                const types = r.details.map(d => d.type).slice(0, 2).join(', ');
+                doc.text(new Date(r.timestamp).toLocaleString('ru'), 20, y);
+                doc.text(r.source === 'image' ? 'Photo' : 'Camera', 70, y);
+                doc.text(String(r.toyCount), 100, y);
+                doc.text(`${(r.avgConfidence * 100).toFixed(0)}%`, 125, y);
+                doc.text(types || '-', 155, y);
+                y += 7;
+            });
+            
+            doc.save('toy-inventory-report.pdf');
+        }
+
+        // Clear history
+        function clearHistory() {
+            if (confirm('Вы уверены, что хотите очистить всю историю?')) {
+                history = [];
+                localStorage.removeItem('toyDetectionHistory');
+                updateStats();
+                renderHistory();
+                document.getElementById('resultsPanel').classList.add('hidden');
+            }
+        }
+
+        // Download file helper
+        function downloadFile(content, filename, type) {
+            const blob = new Blob([content], { type });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>
